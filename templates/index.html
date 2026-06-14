@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BC Species Occurrence Explorer</title>
+
+  <!-- Leaflet CSS -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css" />
+
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: system-ui, sans-serif;
+      background: #f5f7fa;
+      color: #222;
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+    }
+
+    header {
+      background: #1b5e20;
+      color: #fff;
+      padding: 0.75rem 1.5rem;
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+    }
+    header h1 { font-size: 1.1rem; font-weight: 600; }
+    header span { font-size: 0.85rem; opacity: 0.75; }
+
+    #controls {
+      background: #fff;
+      border-bottom: 1px solid #ddd;
+      padding: 0.75rem 1.5rem;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+      align-items: flex-end;
+    }
+    #controls label { font-size: 0.78rem; color: #555; display: flex; flex-direction: column; gap: 3px; }
+    #controls input {
+      border: 1px solid #ccc;
+      border-radius: 4px;
+      padding: 0.35rem 0.6rem;
+      font-size: 0.9rem;
+      width: 200px;
+    }
+    #controls input[type="number"] { width: 90px; }
+    #max-records { width: 110px; }
+
+    /* Autocomplete dropdown for the species field */
+    .autocomplete { position: relative; }
+    #suggest-list {
+      position: absolute;
+      top: 100%;
+      left: 0;
+      right: 0;
+      z-index: 1000;
+      list-style: none;
+      background: #fff;
+      border: 1px solid #ccc;
+      border-top: none;
+      border-radius: 0 0 4px 4px;
+      box-shadow: 0 4px 10px rgba(0,0,0,0.12);
+      max-height: 240px;
+      overflow-y: auto;
+      display: none;
+    }
+    #suggest-list.open { display: block; }
+    #suggest-list li {
+      padding: 0.4rem 0.6rem;
+      font-size: 0.85rem;
+      cursor: pointer;
+      border-bottom: 1px solid #f2f2f2;
+    }
+    #suggest-list li:last-child { border-bottom: none; }
+    #suggest-list li.active,
+    #suggest-list li:hover { background: #eef6ee; }
+    #suggest-list li .sci { font-style: italic; color: #1b5e20; }
+    #suggest-list li .common { color: #888; font-size: 0.78rem; margin-left: 0.4rem; }
+
+    #search-btn, #clear-btn {
+      padding: 0.4rem 1rem;
+      border: none;
+      border-radius: 4px;
+      cursor: pointer;
+      font-size: 0.9rem;
+      align-self: flex-end;
+    }
+    #search-btn { background: #2e7d32; color: #fff; }
+    #search-btn:hover { background: #1b5e20; }
+    #clear-btn  { background: #eee; color: #444; }
+    #clear-btn:hover { background: #ddd; }
+
+    #status-bar {
+      font-size: 0.8rem;
+      color: #555;
+      padding: 0.35rem 1.5rem;
+      background: #f0f4f0;
+      border-bottom: 1px solid #ddd;
+      min-height: 1.7rem;
+    }
+
+    #main { display: flex; flex: 1; overflow: hidden; }
+    #map  { flex: 1; height: 100%; }
+
+    #sidebar {
+      width: 300px;
+      overflow-y: auto;
+      border-left: 1px solid #ddd;
+      background: #fff;
+      display: flex;
+      flex-direction: column;
+    }
+    #sidebar h2 {
+      font-size: 0.85rem;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: #555;
+      padding: 0.75rem 1rem 0.4rem;
+      border-bottom: 1px solid #eee;
+    }
+
+    /* Selected-species panel: header + collapsible record list per species */
+    #species-list { list-style: none; flex: 1; }
+    #species-list > li.empty { color: #999; font-style: italic; padding: 0.6rem 1rem; font-size: 0.8rem; }
+    #species-list > li.sp { border-bottom: 1px solid #eee; }
+
+    .sp-header {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      padding: 0.55rem 0.75rem 0.55rem 0.4rem;
+    }
+    .sp-header .arrow {
+      border: none; background: none;
+      color: #888; cursor: pointer;
+      font-size: 0.7rem; width: 16px;
+      flex: 0 0 auto;
+      transition: transform 0.15s;
+    }
+    .sp-header .arrow.open { transform: rotate(90deg); }
+    .sp-header .swatch {
+      width: 26px; height: 26px;
+      padding: 0;
+      border: 1px solid #ccc;
+      border-radius: 4px;
+      background: none;
+      cursor: pointer;
+      flex: 0 0 auto;
+    }
+    .sp-header .swatch::-webkit-color-swatch-wrapper { padding: 0; }
+    .sp-header .swatch::-webkit-color-swatch { border: none; border-radius: 3px; }
+    .sp-header .swatch::-moz-color-swatch { border: none; border-radius: 3px; }
+    .sp-header .info { flex: 1; min-width: 0; cursor: pointer; font-size: 0.8rem; }
+    .sp-header .info .sci    { font-weight: 600; font-style: italic; color: #1b5e20; word-break: break-word; }
+    .sp-header .info .common { color: #666; }
+    .sp-header .info .count  { color: #999; font-size: 0.72rem; margin-top: 2px; }
+    .sp-header .remove {
+      border: none; background: none;
+      color: #bbb; cursor: pointer;
+      font-size: 0.95rem; line-height: 1;
+      flex: 0 0 auto;
+    }
+    .sp-header .remove:hover { color: #c62828; }
+
+    .sp .records {
+      list-style: none;
+      background: #fafafa;
+      border-top: 1px solid #f0f0f0;
+      max-height: 320px;
+      overflow-y: auto;
+    }
+    .sp .records li {
+      display: flex;
+      flex-direction: column;
+      padding: 0.4rem 0.75rem 0.4rem 2.1rem;
+      border-bottom: 1px solid #f0f0f0;
+      font-size: 0.76rem;
+      cursor: pointer;
+    }
+    .sp .records li:hover { background: #f0f8f0; }
+    .sp .records li.empty { color: #999; font-style: italic; cursor: default; }
+    .sp .records .meta { color: #666; }
+    .sp .records a { color: #2e7d32; text-decoration: none; font-size: 0.72rem; margin-top: 2px; }
+
+    #history-panel { border-top: 1px solid #eee; padding: 0.75rem 1rem; }
+    .history-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.4rem; }
+    .history-head h3 { font-size: 0.78rem; color: #888; text-transform: uppercase; }
+    #clear-history {
+      border: none; background: none;
+      color: #2e7d32; cursor: pointer;
+      font-size: 0.72rem;
+    }
+    #clear-history:hover { text-decoration: underline; }
+    #history-list { list-style: none; }
+    #history-list li {
+      font-size: 0.8rem;
+      padding: 0.25rem 0;
+      color: #2e7d32;
+      cursor: pointer;
+    }
+    #history-list li:hover { text-decoration: underline; }
+    #history-list li.empty { color: #999; font-style: italic; cursor: default; }
+  </style>
+</head>
+<body>
+
+<header>
+  <h1>BC Species Occurrence Explorer</h1>
+  <span>Data: GBIF &bull; Scope: British Columbia</span>
+</header>
+
+<div id="controls">
+  <label class="autocomplete">
+    Species name
+    <input id="species-input" type="text" autocomplete="off" />
+    <ul id="suggest-list"></ul>
+  </label>
+  <label>
+    Year start
+    <input id="year-start" type="number" min="1800" max="2100" />
+  </label>
+  <label>
+    Year end
+    <input id="year-end" type="number" min="1800" max="2100" />
+  </label>
+  <label>
+    Max records
+    <input id="max-records" type="number" min="0" value="300" title="Maximum records to fetch · 0 = no limit" />
+  </label>
+  <button id="search-btn">Add to map</button>
+  <button id="clear-btn">Clear all</button>
+</div>
+
+<div id="status-bar">Ready. Enter a species name to begin.</div>
+
+<div id="main">
+  <div id="map"></div>
+  <div id="sidebar">
+    <h2>Selected species (<span id="species-count">0</span>)</h2>
+    <ul id="species-list"></ul>
+    <div id="history-panel">
+      <div class="history-head">
+        <h3>Recent searches</h3>
+        <button id="clear-history" title="Clear recent searches (and cached data)">Clear</button>
+      </div>
+      <ul id="history-list"></ul>
+    </div>
+  </div>
+</div>
+
+<!-- Leaflet JS -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="/static/app.js"></script>
+</body>
+</html>
